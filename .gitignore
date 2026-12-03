@@ -1,0 +1,16 @@
+# Secrets and environment variables
+.env
+
+# Virtual environments
+venv/
+.venv/
+
+# Python cache
+__pycache__/
+*.py[cod]
+
+# Local raw and exported datasets
+data/
+
+# Local SQLite databases (Airflow)
+*.db

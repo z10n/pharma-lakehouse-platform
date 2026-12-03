@@ -1,0 +1,76 @@
+services:
+  # 1. Message Broker (Kafka API compatible, lightweight C++ engine without Zookeeper)
+  redpanda:
+    image: redpandadata/redpanda:latest
+    container_name: pharma_kafka
+    command:
+      - redpanda
+      - start
+      - --kafka-addr internal://0.0.0.0:9092,external://0.0.0.0:19092
+      - --advertise-kafka-addr internal://redpanda:9092,external://127.0.0.1:19092
+      - --smp 1
+      - --memory 512M
+    ports:
+      - "19092:19092"
+    networks:
+      - pharma_net
+
+  # 2. Target Analytical DWH (PostgreSQL emulating Amazon Redshift)
+  postgres_dwh:
+    image: postgres:15-alpine
+    container_name: pharma_dwh
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-pharma_admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-pharma_secret_pass}
+      POSTGRES_DB: ${POSTGRES_DB:-pharma_dwh}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./sql/init_dwh.sql:/docker-entrypoint-initdb.d/init.sql
+    networks:
+      - pharma_net
+
+  # 3. Workflow Orchestrator (Apache Airflow Standalone)
+  airflow:
+    image: apache/airflow:2.9.1-python3.11
+    container_name: pharma_airflow
+    environment:
+      AIRFLOW__CORE__EXECUTOR: SequentialExecutor
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: sqlite:////opt/airflow/airflow.db
+      AIRFLOW__CORE__LOAD_EXAMPLES: 'False'
+      _AIRFLOW_DB_MIGRATE: 'true'
+      _AIRFLOW_WWW_USER_CREATE: 'true'
+      _AIRFLOW_WWW_USER_USERNAME: ${_AIRFLOW_WWW_USER_USERNAME:-admin}
+      _AIRFLOW_WWW_USER_PASSWORD: ${_AIRFLOW_WWW_USER_PASSWORD:-admin}
+      DATABRICKS_HOST: ${DATABRICKS_HOST:-}
+      DATABRICKS_TOKEN: ${DATABRICKS_TOKEN:-}
+    volumes:
+      - ./airflow/dags:/opt/airflow/dags
+      - ./src:/opt/airflow/src
+    ports:
+      - "8080:8080"
+    command: standalone
+    depends_on:
+      - postgres_dwh
+      - redpanda
+    networks:
+      - pharma_net
+
+  # 4. Business Intelligence Dashboard (Metabase emulating Tableau)
+  metabase:
+    image: metabase/metabase:v0.49.11
+    container_name: pharma_bi
+    ports:
+      - "3000:3000"
+    depends_on:
+      - postgres_dwh
+    networks:
+      - pharma_net
+
+volumes:
+  postgres_data:
+
+networks:
+  pharma_net:
+    driver: bridge
